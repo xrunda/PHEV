@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>混动实验室 · 增程与插混</title>
+  </head>
+  <body>
+    <header>
+      <strong
+        ><svg width="36" height="36" viewBox="0 0 36 36">
+          <rect width="36" height="36" rx="10" fill="#fa5924" />
+          <path
+            d="m7 15 11-6 11 6-11 6zM7 21l11 6 11-6"
+            stroke="white"
+            fill="none"
+            stroke-width="2.5"
+            stroke-linejoin="round"
+          /></svg
+        >混动实验室</strong
+      ><span>增程车和插混车，到底有什么区别？</span
+      ><button id="reset" title="重做当前实验"></button
+      ><button id="help"></button>
+    </header>
+    <main>
+      <section>
+        <article id="stage">
+          <div id="legend"><b></b>机械传动<b></b>电能传输</div>
+          <div id="tools"></div>
+          <div id="labels"></div>
+          <div id="play"></div>
+          <small id="hint">拖动旋转　·　指向细节滚轮缩放　·　右键平移</small
+          ><output id="msg"></output>
+        </article>
+        <nav></nav>
+      </section>
+      <aside></aside>
+    </main>
+    <dialog>
+      <button id="close">×</button>
+      <h2>操作指南</h2>
+      <p>
+        增程车的发动机负责发电。这里对比的插混车还可以通过齿轮直接带动车轮。这种设计叫单挡串并联混动，其他车型的结构可能不同。
+      </p>
+      <h3>观察模型</h3>
+      <p>
+        鼠标指向想看的细节，滚动滚轮即可原地放大或缩小。单指拖动旋转，双指缩放或平移。点击零件或名称聚焦，点击整机图标返回。空格暂停，数字
+        1–3 切换实验。
+      </p>
+      <h3>追踪动力</h3>
+      <p>
+        蓝色条纹沿电线移动，表示电往哪里送。橙色条纹沿轴和齿轮移动，表示动力传给谁。rpm
+        表示每分钟转几圈。为看清运动，轴以实际转速的 1/24 显示，慢放再减速。
+      </p>
+      <h3>试一试</h3>
+      <p>
+        ① 关闭发动机，再踩加速踏板。<br />② 装好空套齿轮，试转曲轴。<br />③
+        点「模拟卡住」，再点「转一点」，看两边的齿怎样错开。这样的连接装置叫犬牙离合器。
+      </p>
+      <p>
+        在这个模型里，车轮滚一圈走 2 米。两边接上后，发动机转 4 圈，车轮转 1
+        圈。模型未计算能量损耗、电池容量和路况。60 km/h 是演示工况。
+      </p>
+    </dialog>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>
