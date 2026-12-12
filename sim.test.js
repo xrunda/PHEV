@@ -92,3 +92,16 @@ test("错误接合只到碰撞面，正确接合先对齐再推进", () => {
   assert.equal(contactFrame(3.4, false).travel, 0);
   assert.equal(contactFrame(3.4, true).travel, 1);
 });
+
+test("电池线从控制器指向电池，放电时条纹反向，供需平衡时停止", () => {
+  const s = init(0);
+  s.pedal = 35;
+  run(s, 2);
+  assert.equal(s.speed, 42);
+  assert.equal(read(s).motor, 21);
+  for (const [load, expected] of [[20, -1], [21, 0], [22, 1]]) {
+    s.load = load;
+    assert.equal(read(s).toBattery, expected);
+    assert.equal(read(s).gen - read(s).toBattery, read(s).motor);
+  }
+});

@@ -16,7 +16,6 @@ import {
   Play,
   Power,
   ArrowRight,
-  ChevronRight,
   Magnet,
   Settings2,
   Move3d,
@@ -51,7 +50,6 @@ const $ = (sel) => document.querySelector(sel),
         Play,
         Power,
         ArrowRight,
-        ChevronRight,
         Magnet,
         Settings2,
         Move3d,
@@ -89,7 +87,7 @@ let model = build(
   $("#stage"),
   (name) => {
     if (selected >= 0) return msg("请将零件放到橙色安装位");
-    if (!u.crash) go(name);
+    if (!u.crash && !u.alignment) go(name);
   },
   manualTurn,
 );
@@ -102,8 +100,6 @@ function go(name = "") {
   u.follow = false;
   model.view(name);
   toolbar();
-  let el = $("[data-id=follow]");
-  if (el) el.classList.remove("on");
 }
 function enter(i) {
   clearActivity();
@@ -165,9 +161,39 @@ function toolbar() {
     (model.focus && !u.crash ? btn("home", "返回整机") : "");
   if (u.hand)
     $("#play").innerHTML = btn("leave", "返回实验") + btn("home", "整机视角");
+  else if (u.alignment)
+    $("#play").innerHTML =
+      btn("pause", icon(s.paused ? "play" : "pause"), "", "暂停或继续") +
+      btn("slow", s.slow + "×", "", "切换慢放");
   else if (!u.crash) $("#play").innerHTML += btn("manual", "手拨车轮");
-  $("#legend").style.visibility = u.flow && !activity ? "visible" : "hidden";
-  $("#tools").hidden = !!u.crash;
+  const camera = $("#cameraMode");
+  camera.hidden = !(
+    u.alignment ||
+    (!activity && model.focus === "接合" && s.mode === 2)
+  );
+  camera.innerHTML = camera.hidden
+    ? ""
+    : '<div role="group" aria-label="观察视角">' +
+      ["固定视角", "跟随蓝色滑套"]
+        .map(
+          (text, i) =>
+            '<button data-id="' +
+            (i ? "follow" : "fixed") +
+            '" aria-pressed="' +
+            (!!u.follow === !!i) +
+            '">' +
+            text +
+            "</button>",
+        )
+        .join("") +
+      "</div><small>" +
+      (u.follow
+        ? "镜头跟着蓝色转，方便看清齿和空隙。"
+        : "镜头不动，观察两边各自怎么转。") +
+      "</small>";
+  $("#legend").style.visibility =
+    u.flow && !activity && camera.hidden ? "visible" : "hidden";
+  $("#tools").hidden = !!(u.crash || u.alignment);
   $("#hint").hidden = !!activity;
   icons();
 }
@@ -225,8 +251,7 @@ function render() {
           (j + 1) +
           "</small><b>" +
           t +
-          "</b></div>" +
-          icon("chevron-right"),
+          "</b></div>",
         i === j ? "active" : "",
       ),
     )
@@ -238,13 +263,13 @@ function render() {
     (i + 1) +
     "<em></em>" +
     titles[i] +
-    "</div><h1>" +
+    "</div><h2>" +
     [
       "发动机转了，<br>车轮为什么没转？",
       "怎样让发动机<br>直接驱动车轮？",
       "车轮已经在转，<br>发动机怎么接上？",
     ][i] +
-    "</h1>";
+    "</h2>";
   if (!i)
     body +=
       "<p>调高发电功率，看看车轮会不会转。再踩下加速踏板，观察哪台电机带动车轮。</p>" +
@@ -329,23 +354,21 @@ function render() {
         s.lock ? "接合特写" : s.engine ? "关闭发动机" : "启动发动机",
       ) +
       btn("join", s.lock ? "断开" : "试着接上", "primary") +
-      '</div><div class="row">' +
-      btn("preset", "模拟卡住") +
-      btn("nudge", "转一点") +
-      btn("follow", "跟着轴看", u.follow ? "on" : "") +
-      '</div><div class="note">' +
+      '</div><div class="note" role="status">' +
       icon("settings-2") +
       span("note") +
       "</div>";
   if (i === 2)
     body +=
+      btn("nudge", "把橙色的齿对准空隙", "on") +
+      btn("preset", "转得一样快，为什么还接不上？", "outline") +
       btn("wrong", "转得不一样快会怎样？", "outline") +
       btn("compare", "同样的车速，谁在带动车轮？", "outline");
   if (backup) {
     $("aside").innerHTML =
-      '<div class="eyebrow">同速对比 · 60 km/h</div><h1>' +
+      '<div class="eyebrow">同速对比 · 60 km/h</div><h2>' +
       ["典型增程", "装了齿轮，还没接上", "发动机也在带动车轮"][s.demo] +
-      "</h1><p>" +
+      "</h2><p>" +
       [
         "发动机带着发电机发电，电机控制器把电送到驱动电机，由它带动车轮。",
         "橙色齿轮在转，但还没和蓝色滑套接上。现在仍然只有驱动电机带动车轮。",
@@ -382,6 +405,17 @@ function render() {
 
 function update() {
   let r = read(s);
+  const nudge = $("[data-id=nudge]");
+  if (nudge) {
+    nudge.hidden =
+      s.lock ||
+      s.auto ||
+      !s.engine ||
+      Math.abs(r.delta) > 5 ||
+      (r.aligned && !u.nudge);
+    nudge.disabled = !!u.nudge;
+    nudge.textContent = u.nudge ? "正在对齐…" : "把橙色的齿对准空隙";
+  }
   function put(id, v) {
     let el = $("#" + id);
     if (el && el.textContent !== String(v)) el.textContent = v;
@@ -449,7 +483,7 @@ function update() {
                   ? "把发动机调到 " + Math.round(r.b * 2) + " rpm"
                   : r.aligned
                     ? "齿已对准空隙，点「试着接上」就能接上。"
-                    : "两边的齿顶住了，点「转一点」让齿对准空隙。"),
+                    : "两边的齿互相挡住了。把橙色的齿对准蓝色的空隙。"),
   );
 }
 function fit() {
@@ -461,6 +495,35 @@ function fit() {
   render();
 }
 function act(id) {
+  if (id === "preset") {
+    startAlignment();
+    $("aside").scrollTop = 0;
+    if (matchMedia("(max-width:820px)").matches) window.scrollTo(0, 0);
+    return;
+  }
+  if (id === "follow" || id === "fixed") {
+    u.follow = id === "follow";
+    toolbar();
+    return;
+  }
+  if (u.alignment && (id === "join" || id === "nudge")) {
+    if (activity.moving) return;
+    activity.moving = true;
+    activity.elapsed = 0;
+    s.paused = false;
+    const action = $("aside .cta");
+    action.disabled = true;
+    action.textContent = ["正在推动滑套…", "正在转动橙色齿轮…", "正在接合…"][
+      activity.step
+    ];
+    $("#lessonNote").textContent = [
+      "看蓝色的齿会碰到哪里。",
+      "先退开一点，让橙色的齿转到蓝色的空隙前。",
+      "观察两排齿怎样嵌在一起。",
+    ][activity.step];
+    toolbar();
+    return;
+  }
   if (id === "manual") return beginHand(true);
   if (id === "leave") return leaveActivity();
   if (id === "wrong" || id === "correct") return demonstrate(id === "correct");
@@ -587,19 +650,6 @@ function act(id) {
     let t = request(s);
     if (t) msg(t);
   }
-  if (id === "follow") {
-    if (model.focus !== "接合") go("接合");
-    u.follow = !u.follow;
-  }
-  if (id === "preset") {
-    u.nudge = false;
-    msg("");
-    s = states[2] = init(2);
-    s.rpm = s.target = 2000;
-    s.a = Math.PI / 6;
-    s.engine = true;
-    go("接合");
-  }
   if (id === "auto" && s.lock) {
     states[2] = init(2);
     return enter(2);
@@ -620,6 +670,7 @@ document.addEventListener("click", (e) => {
   if (b) act(b.dataset.id);
 });
 $("aside").oninput = (e) => {
+  u.nudge = false;
   s[e.target.id] = +e.target.value;
   if (e.target.id === "target") s.engine = true;
   s.paused = false;
@@ -663,7 +714,7 @@ function labels() {
   let data =
     selected >= 0
       ? [[parts[selected], 0, 0]]
-      : !u.tags || u.crash
+      : !u.tags || u.crash || u.alignment
         ? []
         : model.focus === "装配"
           ? [
@@ -806,7 +857,7 @@ function clearActivity() {
     u.follow = activity.follow;
     activity = null;
   }
-  u.hand = u.crash = false;
+  u.alignment = u.hand = u.crash = false;
   u.direction = u.rotations = 0;
   $("#wheelTip").hidden = true;
 }
@@ -867,10 +918,113 @@ function demonstrate(correct) {
   go("碰撞");
   render();
 }
+function startAlignment() {
+  if (!activity) startActivity();
+  u.alignment = true;
+  Object.assign(activity, { step: 0, elapsed: 0, moving: false });
+  Object.assign(s, {
+    parts: 4,
+    engine: true,
+    speed: 60,
+    rpm: 2000,
+    a: Math.PI / 6,
+    b: 0,
+    travel: 0,
+    lock: false,
+    paused: false,
+    slow: 1,
+  });
+  go("碰撞");
+  u.follow = true;
+  render();
+}
+function alignmentPanel() {
+  const { step } = activity;
+  const steps = ["试着接上", "把橙色的齿对准空隙", "推入蓝色滑套"];
+  const notes = [
+    "两边每分钟都转 1000 圈。现在推一下蓝色滑套，看它能不能进去。",
+    "两边的齿碰在一起了。只要转速一样，它们就会一直顶着。让橙色齿轮多转一点。",
+    "齿已对准空隙。再推一次，看看蓝色的齿能不能滑进去。",
+    "接上了！两边既要转得一样快，凸出的齿也要对准另一边的空隙。",
+  ];
+  $("aside").innerHTML =
+    '<div class="eyebrow">同步接合 · 动手试一试</div><h2>转得一样快，<br>为什么还接不上？</h2>' +
+    "<p>橙色连着发动机，蓝色连着车轮。镜头先跟着蓝色滑套转，方便看清两排齿的位置。</p>" +
+    stats([
+      ["橙色齿轮", "loose", "rpm"],
+      ["蓝色滑套", "sleeve", "rpm"],
+      ["转速差", "delta", "rpm"],
+    ]) +
+    '<ol class="steps">' +
+    steps
+      .map(
+        (text, i) =>
+          '<li class="' +
+          (i === step ? "current" : i < step ? "past" : "") +
+          '"><b>' +
+          (i < step ? "✓" : i + 1) +
+          "</b>" +
+          text +
+          "</li>",
+      )
+      .join("") +
+    "</ol>" +
+    '<div class="note" role="status">' +
+    span("lessonNote") +
+    "</div>" +
+    btn(
+      step === 3 ? "preset" : step === 1 ? "nudge" : "join",
+      steps[step] || "再试一次",
+      "cta",
+    ) +
+    btn("leave", "返回原来的实验", "outline");
+  $("#lessonNote").textContent = notes[step];
+  toolbar();
+}
+function alignmentFrame(dt) {
+  const a = activity;
+  const elapsed = s.paused ? 0 : dt * s.slow;
+  const ease = (x) => {
+    x = Math.max(0, Math.min(1, x));
+    return x * x * (3 - 2 * x);
+  };
+  s.b += (elapsed * 1000 * Math.PI) / 720;
+  if (a.moving) {
+    a.elapsed += elapsed;
+    const t = a.elapsed,
+      contact = 15.4 / 33;
+    if (a.step === 0) s.travel = contact * ease(t / 0.75);
+    if (a.step === 1) s.travel = contact * (1 - ease(t / 0.36));
+    if (a.step === 2) s.travel = ease(t / 0.93);
+    if (t >= [0.75, 1.56, 0.93][a.step]) {
+      if (a.step === 0) cue("impact");
+      if (a.step === 2) cue("click");
+      a.step++;
+      a.moving = false;
+      s.lock = a.step === 3;
+      alignmentPanel();
+    }
+  }
+  const x = (a.elapsed - 0.36) / 1.2;
+  const extra = a.step === 1 && a.moving ? ease(x) : a.step > 1 ? 1 : 0;
+  s.a = s.b + (Math.PI / 6) * (1 + extra);
+  const gain =
+    a.step === 1 && a.moving && x > 0 && x < 1
+      ? Math.round(600 * x * (1 - x))
+      : 0;
+  $("#loose").textContent = 1000 + gain;
+  $("#sleeve").textContent = 1000;
+  $("#delta").textContent = gain;
+  if (u.audio) soundFrame(s.paused ? null : s);
+  model.draw(s, u, dt);
+  labels();
+}
+
 function activityPanel() {
+  if (u.alignment) return alignmentPanel();
   if (u.hand) {
     $("aside").innerHTML =
-      '<div class="eyebrow">手拨车轮 · 动力已暂停</div><h1>车轮能带动<br>发动机吗？</h1><p>按住任一轮胎上下拖动。换个方向拖，看白色箭头怎样反过来。两只车轮在这里一起转。</p>' +
+      '<div class="eyebrow">手拨车轮 · 动力已暂停</div><h2>车轮能带动<br>发动机吗？</h2><p>按住任一轮胎上下拖动。换个方向拖，看白色箭头怎样反过来。两只车轮在这里一起转。</p>' +
       stats([
         ["车轮", "wheelTurns", "圈"],
         ["中间轴", "shaftTurns", "圈"],
@@ -897,9 +1051,9 @@ function activityPanel() {
       "</footer>";
   } else {
     $("aside").innerHTML =
-      '<div class="eyebrow">慢动作 · 原理示意</div><h1>' +
+      '<div class="eyebrow">慢动作 · 原理示意</div><h2>' +
       (activity.correct ? "先对齐，再接上" : "转得不一样快，<br>硬推会怎样？") +
-      "</h1><p>" +
+      "</h2><p>" +
       (activity.correct
         ? "橙色这边先追上蓝色，两边的齿对准空隙后，黄色拨叉再把它们推到一起。"
         : "蓝色这边转得快，橙色这边转得慢。留意两排齿快要碰到的一瞬间。") +
@@ -920,6 +1074,7 @@ function activityPanel() {
   toolbar();
 }
 function activityFrame(dt) {
+  if (u.alignment) return alignmentFrame(dt);
   const a = activity;
   if (u.hand) {
     const n = Math.abs(u.rotations);

@@ -3,23 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>混动实验室 · 增程与插混</title>
+    <title>增程车和插混车到底什么区别？</title>
   </head>
   <body>
     <header>
-      <strong
-        ><svg width="36" height="36" viewBox="0 0 36 36">
-          <rect width="36" height="36" rx="10" fill="#fa5924" />
-          <path
-            d="m7 15 11-6 11 6-11 6zM7 21l11 6 11-6"
-            stroke="white"
-            fill="none"
-            stroke-width="2.5"
-            stroke-linejoin="round"
-          /></svg
-        >混动实验室</strong
-      ><span>增程车和插混车，到底有什么区别？</span
-      ><button id="sound" aria-pressed="false" title="开启机械音效"></button
+      <h1>增程车和插混车到底什么区别？</h1>
+      <button id="sound" aria-pressed="false" title="开启机械音效"></button
       ><button id="reset" title="重做当前实验"></button
       ><button id="help"></button>
     </header>
@@ -27,6 +16,7 @@
       <section>
         <article id="stage">
           <div id="legend"><b></b>机械传动<b></b>电能传输</div>
+          <div id="cameraMode" hidden></div>
           <div id="tools"></div>
           <div id="wheelTip" hidden>按住车轮上下拖动，看谁跟着转</div>
           <div id="labels"></div>
@@ -65,7 +55,7 @@
       <h3>试一试</h3>
       <p>
         ① 关闭发动机，再踩加速踏板。<br />② 装好空套齿轮，试转曲轴。<br />③
-        点「模拟卡住」，再点「转一点」，看两边的齿怎样错开。这样的连接装置叫犬牙离合器。
+        点「转得一样快，为什么还接不上？」，先推一次，再对准空隙。这样的连接装置叫犬牙离合器。
       </p>
       <p>
         在这个模型里，车轮滚一圈走 2 米。两边接上后，发动机转 4 圈，车轮转 1

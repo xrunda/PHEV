@@ -1,5 +1,8 @@
 import { chromium } from "playwright";
-let b = await chromium.launch({ executablePath:process.env.CHROME_PATH, args: ["--enable-unsafe-swiftshader"] });
+let b = await chromium.launch({
+  executablePath: process.env.CHROME_PATH,
+  args: ["--enable-unsafe-swiftshader"],
+});
 let p = await b.newPage({ viewport: { width: 1280, height: 800 } });
 p.on("pageerror", (e) => console.log(e.message));
 p.on("console", (m) => {
@@ -30,7 +33,16 @@ try {
   await shot("C");
   await click("preset");
   await click("join");
-  console.log(await p.locator("#msg").textContent());
+  await p.locator('[data-id="nudge"]').waitFor();
+  await shot("align");
+  await click("nudge");
+  await click("join");
+  await p
+    .getByText("接上了！", { exact: false })
+    .first()
+    .waitFor({ timeout: 6000 });
+  await shot("joined");
+  await click("leave");
   await click("auto");
   await wait(4000);
   await shot("D");

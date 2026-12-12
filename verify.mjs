@@ -39,10 +39,15 @@ try {
   await tap("preset");
   await tap("join");
   await expect("两边的齿碰在一起了");
+  await tap("fixed");
   await tap("follow");
   await tap("nudge");
   await expect("齿已对准空隙");
   await tap("join");
+  await expect("接上了！");
+  await tap("leave");
+  await expect("发动机还没转");
+  await tap("auto");
   await expect("发动机提供 70%");
   await tap("compare");
   await tap("snap0");

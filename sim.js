@@ -26,6 +26,8 @@ export function read(s) {
     err = Math.atan2(Math.sin((s.a - s.b) * 6), Math.cos((s.a - s.b) * 6)) / 6;
   const demand = s.mode === 0 ? s.pedal * 0.6 : s.speed * 0.5,
     gen = s.demo < 2 ? demand : s.mode === 0 && s.engine ? s.load : 0;
+  const motor = demand * (1 - s.share);
+  const battery = motor - gen;
   return {
     a,
     b,
@@ -34,8 +36,10 @@ export function read(s) {
     aligned: Math.abs(err) < 0.095,
     gen,
     demand,
-    motor: demand * (1 - s.share),
-    battery: demand * (1 - s.share) - gen,
+    motor,
+    battery,
+    // The cable runs from controller to battery. Positive battery power is discharge.
+    toBattery: battery === 0 ? 0 : -battery,
   };
 }
 export function request(s) {
@@ -53,7 +57,7 @@ export function request(s) {
           " rpm，再试一次。"
       : "蓝色这边在转，橙色这边还没动。先点「启动发动机」。";
   if (!r.aligned)
-    return "两边的齿碰在一起了。点「转一点」，让齿对准空隙，再推一次。";
+    return "两边的齿碰在一起了。先对准空隙，再推一次。";
   s.auto = false;
   s.lock = true;
   s.target = 2 * r.b;

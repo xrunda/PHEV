@@ -841,7 +841,7 @@ export function build(stage, select, turnWheel) {
     if (!cut) u.follow = false;
     if (follow !== u.follow) {
       follow = u.follow;
-      lastB = s.b;
+      lastB = u.alignment ? 0 : s.b;
     }
     if (follow) {
       for (let part of [b, hub, slider, loose]) part.rotation.x -= s.b - lastB;
@@ -856,7 +856,7 @@ export function build(stage, select, turnWheel) {
       let power = [
         r.gen,
         r.motor,
-        r.battery,
+        r.toBattery,
         r.gen || s.share,
         r.demand,
         s.share,
