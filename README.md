@@ -10,6 +10,10 @@
 
 ## 工程
 
+### Cloudflare Workers 部署
+
+仓库根目录的 wrangler.jsonc 指定发布 dist 静态文件。Cloudflare 构建命令为 `npm run build`，部署命令为 `npx wrangler deploy`，Worker 名称为 `phev`。本项目无需 Cloudflare Vite 插件。部署前可执行 `npx wrangler deploy --dry-run` 检查配置，此命令不会发布网站。
+
 使用 Node 22.12+ 或 24，执行 npm ci 后用 npm run dev 启动。npm run build 内联脚本、样式及程序化模型，重新生成 dist/index.html。npm test 运行力学与功率模型测试。浏览器回归用 npx playwright install chromium，再执行 node verify.mjs 和 node preview.mjs。也可通过 CHROME_PATH 指定已有 Chromium 可执行文件。截图写入 outputs。
 
 - sim.js 处理转速、相位、同步、扭矩分配与电池功率差额。
