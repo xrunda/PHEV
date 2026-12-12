@@ -1,3 +1,4 @@
+import { catalogue, createBreakdown } from "./exploded.js";
 import { directionRing, wheelInput } from "./interaction.js";
 import * as T from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -155,7 +156,7 @@ export function build(stage, select, turnWheel) {
       rod = group(engine, x);
     for (let [y, r, h, m] of [
       [0, 29, 49, alu],
-      [23, 29, 6, shine],
+      [23, 29.15, 6, shine],
       [14, 29.5, 3, black],
       [7, 29.5, 3, black],
     ])
@@ -253,7 +254,8 @@ export function build(stage, select, turnWheel) {
     let tire = part("车轮", i * 452, 0, 210),
       rim = group(tire);
     tire.userData.rim = rim;
-    cyl(rim, rubber, 0, 0, 0, 146, 87, 80);
+    sleeve(rim, rubber, 0, 146, 87, 101);
+    sleeve(rim, steel, 0, 100, 86, 94);
     radial(52, (c, s, a, j) => {
       for (let k of [-1, 0, 1]) {
         let block = box(rim, tread, 30 * k, c * 147, s * 147, 28, 9, 14);
@@ -598,7 +600,35 @@ export function build(stage, select, turnWheel) {
         mesh(g, mergeGeometries(pieces), m);
       }
   }
+  const specs = catalogue({
+    engine,
+    crank,
+    rods,
+    gen,
+    motor,
+    trans,
+    full,
+    stub,
+    final,
+    diff,
+    wheel,
+    tires,
+    battery,
+    power,
+    drive,
+    loose,
+    hub,
+    slider,
+    fork,
+    forkPart,
+    covers,
+    ground,
+    rubber,
+    tread,
+    copper,
+  });
   batch(scene);
+  const breakdown = createBreakdown(specs, scene, cam, controls, renderer);
   let ghostMat = new T.MeshBasicMaterial({
     color: 0xf77519,
     transparent: true,
@@ -675,7 +705,8 @@ export function build(stage, select, turnWheel) {
     cam.aspect = stage.clientWidth / stage.clientHeight;
     cam.updateProjectionMatrix();
     renderer.setSize(stage.clientWidth, stage.clientHeight);
-    view(focus);
+    if (breakdown.active) breakdown.fit();
+    else view(focus);
   }
   resize();
   cam.position.copy(goal);
@@ -707,13 +738,17 @@ export function build(stage, select, turnWheel) {
         },
         cam,
       );
-      const hit = ray.intersectObjects(scene.children).find(({ object }) => {
-        for (let node = object; node; node = node.parent) {
-          if (!node.visible) return false;
-          if (node.userData.id) return true;
-        }
-        return false;
-      });
+      const hit = ray
+        .intersectObjects(
+          breakdown.active ? breakdown.display.children : scene.children,
+        )
+        .find(({ object }) => {
+          for (let node = object; node; node = node.parent) {
+            if (!node.visible) return false;
+            if (node.userData.id) return true;
+          }
+          return false;
+        });
       if (hit) {
         const distance = T.MathUtils.clamp(
           hit.distance,
@@ -762,7 +797,14 @@ export function build(stage, select, turnWheel) {
       },
       cam,
     );
-    for (let h of ray.intersectObjects(scene.children)) {
+    for (let h of ray.intersectObjects(
+      breakdown.active ? breakdown.display.children : scene.children,
+    )) {
+      if (breakdown.active) {
+        const item = h.object.userData.item;
+        if (item?.node.visible) return breakdown.choose(item);
+        continue;
+      }
       let obj = h.object,
         ok = true;
       while (obj) {
@@ -878,6 +920,7 @@ export function build(stage, select, turnWheel) {
     renderer.render(scene, cam);
   }
   return {
+    breakdown,
     view,
     draw,
     screen,

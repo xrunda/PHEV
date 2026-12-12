@@ -166,6 +166,12 @@ function toolbar() {
       btn("pause", icon(s.paused ? "play" : "pause"), "", "暂停或继续") +
       btn("slow", s.slow + "×", "", "切换慢放");
   else if (!u.crash) $("#play").innerHTML += btn("manual", "手拨车轮");
+  if (!activity)
+    $("#play").innerHTML += btn(
+      "breakdown",
+      icon("box") + "爆炸视图",
+      "explodeBtn",
+    );
   const camera = $("#cameraMode");
   camera.hidden = !(
     u.alignment ||
@@ -495,6 +501,8 @@ function fit() {
   render();
 }
 function act(id) {
+  if (id === "breakdown") return openBreakdown();
+  if (u.breakdown && !id.startsWith("tab")) return breakdownAction(id);
   if (id === "preset") {
     startAlignment();
     $("aside").scrollTop = 0;
@@ -671,6 +679,7 @@ document.addEventListener("click", (e) => {
 });
 $("aside").oninput = (e) => {
   u.nudge = false;
+  if (u.breakdown) return;
   s[e.target.id] = +e.target.value;
   if (e.target.id === "target") s.engine = true;
   s.paused = false;
@@ -852,6 +861,11 @@ $("#sound").onclick = async () => {
   }
 };
 function clearActivity() {
+  if (u.breakdown) {
+    model.breakdown.close();
+    $("#stage").classList.remove("exploding");
+    u.breakdown = false;
+  }
   if (activity) {
     s = activity.source;
     u.follow = activity.follow;
@@ -1020,7 +1034,234 @@ function alignmentFrame(dt) {
   labels();
 }
 
+function openBreakdown() {
+  if (selected >= 0 || u.install >= 0 || u.explode)
+    return msg("请先完成当前安装或复原局部分解视图。");
+  startActivity();
+  u.breakdown = true;
+  Object.assign(activity, {
+    progress: 0,
+    play: 1,
+    hybrid: s.parts === 4,
+    refresh: breakdownPanel,
+    guides: true,
+  });
+  model.breakdown.open(activity);
+  $("#stage").classList.add("exploding");
+  if (u.audio) soundFrame(null);
+  render();
+}
+function breakdownPanel() {
+  const d = activity,
+    item = d.selected;
+  const parts = model.breakdown.specs.filter((x) => !x.direct || d.hybrid);
+  $("#play").innerHTML =
+    btn("unfold", icon(d.play ? "pause" : "play"), "", "暂停或继续展开") +
+    '<input type="range" id="amount" min="0" max="100" step="0.1" aria-label="展开程度"><b id="percent"></b>' +
+    btn("restore", "一键复原", "primary");
+  $("#amount").oninput = (e) => {
+    d.play = 0;
+    d.closing = false;
+    d.resume = 0;
+    d.progress = +e.target.value / 100;
+    d.fit = true;
+    if (d.position || d.assemble) {
+      d.position = 0;
+      d.assemble = false;
+      updateReturnLabels();
+    }
+    syncPlay();
+  };
+  $("#tools").hidden = true;
+  $("#cameraMode").hidden = true;
+  $("#legend").style.visibility = "hidden";
+  $("#hint").hidden = true;
+  $("#labels").innerHTML = "";
+  delete $("#labels").dataset.key;
+  const list = parts
+    .map(
+      (p) =>
+        '<option value="' +
+        model.breakdown.specs.indexOf(p) +
+        '" ' +
+        (item === p ? "selected" : "") +
+        ">" +
+        p.family +
+        " · " +
+        p.name +
+        "</option>",
+    )
+    .join("");
+  $("aside").innerHTML =
+    '<div class="eyebrow">结构观察 · 动力已暂停</div><h2>爆炸视图</h2><div class="row">' +
+    btn("serial", "典型增程", !d.hybrid ? "on" : "") +
+    btn("parallel", "串并联插混", d.hybrid ? "on" : "") +
+    "</div>" +
+    "<p>拖动左下角的滑块拆开或合拢整机。点选零件，看看它装在哪里、有什么用。</p>" +
+    '<select id="partList" aria-label="选择零件"><option value="">全部零件（' +
+    parts.length +
+    " 组）</option>" +
+    list +
+    "</select>" +
+    (item
+      ? '<div class="partCard"><small>' +
+        item.family +
+        "</small><h3>" +
+        item.name +
+        "</h3><p>" +
+        item.description +
+        '</p></div><div class="row">' +
+        btn("solo", d.isolate ? "返回整机" : "单独观察") +
+        btn("mount", d.position ? "回到展开位置" : "查看安装位置") +
+        '</div><div class="row">' +
+        btn("guide", d.guides ? "隐藏引导线" : "显示引导线") +
+        btn("deselect", "取消选择") +
+        "</div>"
+      : '<div class="note">' +
+        icon("layers") +
+        (d.highlight
+          ? "橙色齿轮与蓝色滑套连接发动机和输出轴。装好这组零件后，发动机就有了直接带动车轮的路径。"
+          : d.hybrid
+            ? "试着找出发动机通往车轮的另一条路。"
+            : "发动机只连接发电机。切换到插混，看看还需要哪些零件。") +
+        "</div>" +
+        btn(
+          "highlight",
+          d.highlight ? "显示全部颜色" : "哪些是插混多出来的零件？",
+          d.highlight ? "on" : "outline",
+        ) +
+        (d.highlight
+          ? btn(
+              "insert",
+              d.assemble ? "再次展开整机" : "组装直驱机构",
+              "primary",
+            )
+          : "")) +
+    "<footer>" +
+    btn("fitAll", icon("focus") + "查看全貌", "outline") +
+    "</footer>";
+  $("#partList").onchange = (e) =>
+    model.breakdown.choose(
+      e.target.value === "" ? null : model.breakdown.specs[+e.target.value],
+    );
+  syncPlay();
+  icons();
+}
+function updateReturnLabels() {
+  const mount = $("[data-id=mount]"),
+    insert = $("[data-id=insert]");
+  if (mount) mount.textContent = "查看安装位置";
+  if (insert) insert.textContent = "组装直驱机构";
+}
+function syncPlay() {
+  const d = activity;
+  const el = $("[data-id=unfold]");
+  if (el.dataset.play !== String(d.play)) {
+    el.dataset.play = d.play;
+    el.innerHTML = icon(d.play ? "pause" : "play");
+    icons();
+  }
+  $("#amount").value = d.progress * 100;
+  $("#amount").style.setProperty("--fill", d.progress * 100 + "%");
+  $("#percent").textContent = Math.round(d.progress * 100) + "%";
+}
+function breakdownAction(id) {
+  const d = activity;
+  if (id === "unfold" || id === "pause") {
+    if (d.play) {
+      d.resume = d.play;
+      d.play = 0;
+      syncPlay();
+      return;
+    }
+    if (!d.resume && (d.assemble || d.position)) {
+      d.assemble = false;
+      d.position = 0;
+      updateReturnLabels();
+    }
+    d.play = d.resume || (d.closing || d.progress >= 1 ? -1 : 1);
+    d.resume = 0;
+    syncPlay();
+    return;
+  }
+  d.resume = 0;
+  if (id === "restore") {
+    Object.assign(d, {
+      closing: true,
+      selected: null,
+      isolate: false,
+      highlight: false,
+      assemble: false,
+      fit: true,
+      play: -1,
+      hybrid: d.source.parts === 4,
+    });
+  } else {
+    d.closing = false;
+    if (id === "serial" || id === "parallel" || id === "highlight") {
+      Object.assign(d, {
+        selected: null,
+        isolate: false,
+        highlight: id === "highlight" && !d.highlight,
+        hybrid: id !== "serial",
+        assemble: false,
+        fit: true,
+        position: 0,
+      });
+      if (d.progress < 0.4) d.play = 1;
+    }
+    if (id === "insert") {
+      d.assemble = !d.assemble;
+      d.play = d.assemble ? -1 : 1;
+      d.fit = true;
+    }
+    if (id === "solo") {
+      d.isolate = !d.isolate;
+      d.position = 0;
+      d.fit = true;
+    }
+    if (id === "guide") {
+      d.guides = !d.guides;
+      d.isolate = false;
+      d.fit = true;
+    }
+    if (id === "mount") {
+      d.isolate = false;
+      d.position = 1 - d.position;
+      d.play = d.position ? -1 : 1;
+      d.fit = true;
+    }
+    if (id === "deselect" || id === "fitAll") {
+      d.selected = null;
+      d.highlight = false;
+      model.breakdown.fit();
+    }
+  }
+  breakdownPanel();
+}
+function explosionFrame(dt) {
+  const d = activity;
+  d.progress = Math.max(
+    0,
+    Math.min(
+      1,
+      d.progress +
+        (d.play * dt) / (d.closing || d.assemble || d.position ? 1.45 : 2.65),
+    ),
+  );
+  if (d.progress === 0 && d.closing) {
+    clearActivity();
+    render();
+    return;
+  }
+  if ((d.progress === 1 && d.play > 0) || (d.progress === 0 && d.play < 0))
+    d.play = 0;
+  syncPlay();
+  model.breakdown.frame(dt);
+}
+
 function activityPanel() {
+  if (u.breakdown) return breakdownPanel();
   if (u.alignment) return alignmentPanel();
   if (u.hand) {
     $("aside").innerHTML =
@@ -1074,6 +1315,7 @@ function activityPanel() {
   toolbar();
 }
 function activityFrame(dt) {
+  if (u.breakdown) return explosionFrame(dt);
   if (u.alignment) return alignmentFrame(dt);
   const a = activity;
   if (u.hand) {

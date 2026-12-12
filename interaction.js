@@ -7,6 +7,7 @@ export function wheelInput(canvas, scene, cam, handle) {
     prev,
     dragging = false;
   function onWheel(e) {
+    if (canvas.closest(".exploding")) return false;
     const b = canvas.getBoundingClientRect();
     ray.setFromCamera(
       {
