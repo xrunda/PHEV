@@ -1,3 +1,6 @@
+import { roll, contactFrame } from "./sim.js";
+import { soundFrame, strike, toggleSound } from "./audio.js";
+import { Volume2, VolumeX } from "lucide";
 import "./style.css";
 import { build } from "./model";
 import { init, read, request, tick } from "./sim";
@@ -36,6 +39,8 @@ const $ = (sel) => document.querySelector(sel),
   icons = () =>
     createIcons({
       icons: {
+        Volume2,
+        VolumeX,
         RotateCcw,
         CircleHelp,
         Focus,
@@ -80,10 +85,14 @@ if (!document.createElement("canvas").getContext("webgl2")) {
     '<p style="margin:40px">当前浏览器无法启动 WebGL 2。请启用图形加速，或换用支持 WebGL 2 的浏览器重新打开。</p>';
   throw Error("WebGL 2 unavailable");
 }
-let model = build($("#stage"), (name) => {
-  if (selected >= 0) return msg("请将零件放到橙色安装位");
-  go(name);
-});
+let model = build(
+  $("#stage"),
+  (name) => {
+    if (selected >= 0) return msg("请将零件放到橙色安装位");
+    if (!u.crash) go(name);
+  },
+  manualTurn,
+);
 function msg(t) {
   clearTimeout(timer);
   $("#msg").textContent = t;
@@ -97,6 +106,7 @@ function go(name = "") {
   if (el) el.classList.remove("on");
 }
 function enter(i) {
+  clearActivity();
   backup = null;
   s = states[i];
   selected = -1;
@@ -136,16 +146,29 @@ function toolbar() {
     ["shell", "layers", "开合外壳"],
     ["tags", "tags", "零件标签"],
     ["flow", "route", "能量路径"],
+    ["arrows", "rotate-3d", "显示或隐藏白色转向箭头"],
     ["in", "zoom-in", "放大"],
     ["out", "zoom-out", "缩小"],
   ]
-    .map(([id, i, t]) => btn(id, icon(i), u[id] ? "on" : "", t))
+    .map(([id, i, t]) =>
+      btn(
+        id,
+        icon(i),
+        (id === "arrows" && u.hand ? !u.hideHandArrows : u[id]) ? "on" : "",
+        t,
+      ),
+    )
     .join("");
   $("#play").innerHTML =
     btn("pause", icon(s.paused ? "play" : "pause"), "", "暂停或继续") +
     btn("slow", s.slow + "×", "", "切换慢放") +
-    (model.focus ? btn("home", "返回整机") : "");
-  $("#legend").style.visibility = u.flow ? "visible" : "hidden";
+    (model.focus && !u.crash ? btn("home", "返回整机") : "");
+  if (u.hand)
+    $("#play").innerHTML = btn("leave", "返回实验") + btn("home", "整机视角");
+  else if (!u.crash) $("#play").innerHTML += btn("manual", "手拨车轮");
+  $("#legend").style.visibility = u.flow && !activity ? "visible" : "hidden";
+  $("#tools").hidden = !!u.crash;
+  $("#hint").hidden = !!activity;
   icons();
 }
 const span = (id) => '<span id="' + id + '"></span>';
@@ -209,6 +232,7 @@ function render() {
     )
     .join("");
   document.querySelectorAll("nav canvas").forEach((el, j) => thumb(el, j));
+  if (activity) return activityPanel();
   let body =
     '<div class="eyebrow">实验 0' +
     (i + 1) +
@@ -313,7 +337,10 @@ function render() {
       icon("settings-2") +
       span("note") +
       "</div>";
-  if (i === 2) body += btn("compare", "同样的车速，谁在带动车轮？", "outline");
+  if (i === 2)
+    body +=
+      btn("wrong", "转得不一样快会怎样？", "outline") +
+      btn("compare", "同样的车速，谁在带动车轮？", "outline");
   if (backup) {
     $("aside").innerHTML =
       '<div class="eyebrow">同速对比 · 60 km/h</div><h1>' +
@@ -434,6 +461,22 @@ function fit() {
   render();
 }
 function act(id) {
+  if (id === "manual") return beginHand(true);
+  if (id === "leave") return leaveActivity();
+  if (id === "wrong" || id === "correct") return demonstrate(id === "correct");
+  if (id === "forward" || id === "reverse")
+    return manualTurn(((id === "forward" ? -1 : 1) * Math.PI) / 12);
+  if (id === "handLock") {
+    s.lock = !s.lock;
+    s.travel = s.lock ? 1 : 0;
+    if (s.lock)
+      s.a = s.b + (Math.round(((s.a - s.b) * 3) / Math.PI) * Math.PI) / 3;
+    u.direction = 0;
+    u.rotations = 0;
+    cue("click");
+    render();
+    return;
+  }
   if (id.startsWith("tab")) return enter(+id.at(-1));
   if (id.startsWith("part")) {
     if (u.install >= 0) return msg("零件正在就位");
@@ -480,12 +523,15 @@ function act(id) {
       .add(model.controls.target);
     return;
   }
-  if (["shell", "flow", "tags"].includes(id)) {
-    u[id] = !u[id];
+  if (["shell", "flow", "tags", "arrows"].includes(id)) {
+    if (id === "arrows" && u.hand) u.hideHandArrows = !u.hideHandArrows;
+    else u[id] = !u[id];
     toolbar();
     return;
   }
+  if (u.hand) return;
   if (id === "pause") {
+    if (u.crash && activity.time >= 3.4) return demonstrate(activity.correct);
     s.paused = !s.paused;
     toolbar();
     return;
@@ -617,7 +663,7 @@ function labels() {
   let data =
     selected >= 0
       ? [[parts[selected], 0, 0]]
-      : !u.tags
+      : !u.tags || u.crash
         ? []
         : model.focus === "装配"
           ? [
@@ -731,14 +777,209 @@ function thumb(el, j) {
     disc(-70, 0, 13, 36, "#788998");
   }
 }
+let activity;
+function cue(kind) {
+  if (u.audio) strike(kind);
+}
+function speaker() {
+  const el = $("#sound");
+  el.innerHTML = icon(u.audio ? "volume-2" : "volume-x") + "<span>音效</span>";
+  el.setAttribute("aria-pressed", String(!!u.audio));
+  el.title = u.audio ? "关闭机械音效" : "开启机械音效";
+  el.classList.toggle("on", !!u.audio);
+  icons();
+}
+speaker();
+$("#sound").onclick = async () => {
+  try {
+    await toggleSound(!u.audio);
+    u.audio = !u.audio;
+    speaker();
+    cue("click");
+  } catch {
+    msg("浏览器无法播放声音，请检查音频权限");
+  }
+};
+function clearActivity() {
+  if (activity) {
+    s = activity.source;
+    u.follow = activity.follow;
+    activity = null;
+  }
+  u.hand = u.crash = false;
+  u.direction = u.rotations = 0;
+  $("#wheelTip").hidden = true;
+}
+function leaveActivity() {
+  const { focus, follow } = activity;
+  clearActivity();
+  go(focus);
+  u.follow = follow;
+  render();
+}
+function startActivity() {
+  activity = { source: s, focus: model.focus, follow: u.follow };
+  s = {
+    ...s,
+    paused: false,
+    slow: 1,
+    speed: 0,
+    rpm: 0,
+    engine: false,
+    share: 0,
+    auto: false,
+  };
+  u.follow = false;
+  u.turn = 0;
+  u.nudge = false;
+  msg("");
+}
+function beginHand(full) {
+  if (activity) return;
+  if (u.install >= 0 || selected >= 0 || u.explode)
+    return msg("先完成当前装配或复原模型，再转动车轮。");
+  if (s.release || (s.lock && s.travel < 1)) return msg("请等滑套停下来再试。");
+  startActivity();
+  u.hand = true;
+  u.direction = u.rotations = 0;
+  if (full) go();
+  render();
+}
+function manualTurn(angle) {
+  if (!activity) beginHand(false);
+  if (!u.hand) return;
+  roll(s, angle);
+  u.direction = Math.sign(angle);
+  u.rotations += angle / (2 * Math.PI);
+  activity.velocity = Math.min(6, Math.abs(angle) * 30);
+}
+function demonstrate(correct) {
+  if (!activity) startActivity();
+  u.crash = true;
+  Object.assign(activity, { time: 0, correct, phase: -1 });
+  Object.assign(s, {
+    parts: 4,
+    lock: false,
+    travel: 0,
+    paused: false,
+    slow: 1,
+  });
+  go("碰撞");
+  render();
+}
+function activityPanel() {
+  if (u.hand) {
+    $("aside").innerHTML =
+      '<div class="eyebrow">手拨车轮 · 动力已暂停</div><h1>车轮能带动<br>发动机吗？</h1><p>按住任一轮胎上下拖动。换个方向拖，看白色箭头怎样反过来。两只车轮在这里一起转。</p>' +
+      stats([
+        ["车轮", "wheelTurns", "圈"],
+        ["中间轴", "shaftTurns", "圈"],
+        ["发动机", "engineTurns", "圈"],
+      ]) +
+      '<div class="row">' +
+      btn("forward", "向前拨一下") +
+      btn("reverse", "向后拨一下") +
+      '</div><div class="note">' +
+      icon("rotate-3d") +
+      (s.lock
+        ? "已经接上。车轮转一圈，中间轴反向转两圈，发动机跟着车轮同向转四圈。"
+        : "车轮能带动中间轴和驱动电机。发动机这边没有接上，所以它不会转。") +
+      "</div>" +
+      (s.parts === 4
+        ? btn(
+            "handLock",
+            s.lock ? "断开，再转一次" : "接上，再转一次",
+            "outline",
+          )
+        : "<p>装好四组零件后，可以在这里试试接上和断开的区别。</p>") +
+      "<footer>" +
+      btn("leave", "返回实验", "cta") +
+      "</footer>";
+  } else {
+    $("aside").innerHTML =
+      '<div class="eyebrow">慢动作 · 原理示意</div><h1>' +
+      (activity.correct ? "先对齐，再接上" : "转得不一样快，<br>硬推会怎样？") +
+      "</h1><p>" +
+      (activity.correct
+        ? "橙色这边先追上蓝色，两边的齿对准空隙后，黄色拨叉再把它们推到一起。"
+        : "蓝色这边转得快，橙色这边转得慢。留意两排齿快要碰到的一瞬间。") +
+      '</p><progress id="motion" value="0" max="3.4"></progress><div class="note" aria-live="polite">' +
+      icon("settings-2") +
+      span("motionNote") +
+      "</div>" +
+      btn(
+        activity.correct ? "wrong" : "correct",
+        activity.correct ? "对比错误接法" : "再看一次正确的",
+        "cta",
+      ) +
+      btn(activity.correct ? "correct" : "wrong", "重新播放", "outline") +
+      "<p>这里只演示一种可能的碰撞。正常实验会先检查转速和齿的位置。</p><footer>" +
+      btn("leave", "返回同步实验", "outline") +
+      "</footer>";
+  }
+  toolbar();
+}
+function activityFrame(dt) {
+  const a = activity;
+  if (u.hand) {
+    const n = Math.abs(u.rotations);
+    for (const [id, v] of [
+      ["wheelTurns", n],
+      ["shaftTurns", 2 * n],
+      ["engineTurns", s.lock ? 4 * n : 0],
+    ])
+      $("#" + id).textContent = v.toFixed(2);
+    a.velocity = (a.velocity || 0) * Math.exp(-dt * 12);
+    if (u.audio) soundFrame(null, a.velocity);
+  } else {
+    if (!s.paused) a.time = Math.min(3.4, a.time + dt * s.slow);
+    if (a.time >= 3.4 && !s.paused) {
+      s.paused = true;
+      toolbar();
+    }
+    const frame = contactFrame(a.time, a.correct);
+    Object.assign(s, frame);
+    if (u.audio) soundFrame(null);
+    const phase = a.correct
+      ? +(a.time >= 2.9)
+      : a.time >= 2.55
+        ? 2
+        : +frame.hit;
+    if (phase !== a.phase) {
+      a.phase = phase;
+      if (phase === 1) cue(a.correct ? "click" : "impact");
+      $("#motionNote").textContent = a.correct
+        ? phase
+          ? "接上了。现在两边一起转。"
+          : "先让两边转得一样快，给凸齿留出空隙。"
+        : phase === 1
+          ? "看，两排齿正好撞在一起了。"
+          : phase
+            ? "两边的齿撞在一起，蓝色滑套被弹开了。"
+            : "空隙还在移动，蓝色的齿已经快碰到橙色的齿了。";
+    }
+    $("#motion").value = a.time;
+  }
+  model.draw(s, u, dt);
+  labels();
+}
+
 enter(0);
 let last = performance.now();
 function loop(now) {
   let dt = Math.min(0.08, (now - last) / 1000);
   last = now;
+  if (activity) {
+    activityFrame(dt);
+    requestAnimationFrame(loop);
+    return;
+  }
   if (u.install >= 0) {
     u.amount = Math.max(0, u.amount - dt * 1.6);
-    if (!u.amount) u.install = -1;
+    if (!u.amount) {
+      u.install = -1;
+      cue("fit");
+    }
   }
   if (s.mode === 1 && u.turn > 0 && !s.paused && !u.explode) {
     u.turn -= dt;
@@ -751,7 +992,14 @@ function loop(now) {
     if (Math.abs(e) < 0.01) u.nudge = false;
   }
   let key = [s.lock, s.engine, s.auto].join();
+  const travel = s.travel;
   if (!u.explode) tick(s, dt * s.slow);
+  if ((travel < 1 && s.travel === 1) || (travel > 0 && !s.travel)) cue("click");
+  if (u.audio)
+    soundFrame(
+      s.paused || u.explode ? null : s,
+      u.turn > 0 && !s.paused ? 1 : 0,
+    );
   if (s.mode === 2 && s.share === 0.7 && !s.release && !s.shown && !backup) {
     s.shown = true;
     go();

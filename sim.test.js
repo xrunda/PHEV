@@ -66,3 +66,29 @@ test("装配约束及暂停", () => {
   run(s, 1);
   assert.equal(s.travel, 0);
 });
+
+import { roll, contactFrame } from "./sim.js";
+test("手拨一圈，中间轴反转两圈，接合后曲轴同向四圈", () => {
+  const s = init(2);
+  roll(s, 2 * Math.PI);
+  assert.equal(s.b, -4 * Math.PI);
+  assert.equal(s.a, 0);
+  s.lock = true;
+  s.travel = 1;
+  roll(s, -2 * Math.PI);
+  assert.equal(s.b, 0);
+  assert.equal(-2 * s.a, -8 * Math.PI);
+  roll(s, 2 * Math.PI);
+  assert.equal(s.a, 0);
+});
+test("错误接合只到碰撞面，正确接合先对齐再推进", () => {
+  for (let i = 0; i <= 340; i++) {
+    const wrong = contactFrame(i / 100, false),
+      right = contactFrame(i / 100, true);
+    assert.ok(125.7 - 33 * wrong.travel >= 110.3 - 1e-8);
+    if (right.travel > 0) assert.equal(right.a, right.b);
+  }
+  assert.ok(Math.abs(contactFrame(1.8, false).travel * 33 - 15.4) < 1e-6);
+  assert.equal(contactFrame(3.4, false).travel, 0);
+  assert.equal(contactFrame(3.4, true).travel, 1);
+});

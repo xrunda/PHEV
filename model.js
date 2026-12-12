@@ -1,10 +1,11 @@
+import { directionRing, wheelInput } from "./interaction.js";
 import * as T from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { read } from "./sim";
-export function build(stage, select) {
+export function build(stage, select, turnWheel) {
   let scene = new T.Scene(),
     cam = new T.PerspectiveCamera(31, 1, 2, 9000),
     renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
@@ -644,6 +645,11 @@ export function build(stage, select) {
       dist = Math.max(1290, 1220 / aspect);
       dir = [0.88, 1.4, 0.5];
     }
+    if (name === "碰撞") {
+      pos = [118, 4, 0];
+      dist = Math.max(420, 455 / aspect);
+      dir = [0.055, 0.21, 1];
+    }
     if (name === "接合") {
       pos = [116, 10, 0];
       dist = Math.max(680, 680 / aspect);
@@ -676,6 +682,16 @@ export function build(stage, select) {
   controls.target.copy(aim);
   new ResizeObserver(resize).observe(stage);
   controls.addEventListener("start", () => (goal = null));
+  const rotateWheel = directionRing(scene, -76, 210, 58);
+  const rotateMotor = directionRing(scene, -49, 0, 62);
+  const rotateEngine = directionRing(scene, -79, -210, 74);
+  const tyreMarks = tires.map((p) =>
+    directionRing(scene, p.position.x, 210, 116),
+  );
+  wheelInput(renderer.domElement, scene, cam, (angle) => {
+    goal = null;
+    turnWheel(angle);
+  });
   let start,
     ray = new T.Raycaster();
   const viewport = renderer.domElement;
@@ -779,10 +795,32 @@ export function build(stage, select) {
       piston.position.y = y + Math.sqrt(94 ** 2 - z ** 2) + 7;
     }
     covers.forEach((p) => (p.visible = u.shell));
-    let near = focus === "接合" || focus === "装配";
+    let near = focus === "碰撞" || focus === "接合" || focus === "装配";
     for (let p of [engine, battery, power, ...tires, ground, wires, shadows])
       p.visible = !near;
-    let cut = focus === "接合",
+    const arrows =
+      !near && !u.explode && (u.hand ? !u.hideHandArrows : u.arrows);
+    const spin = u.hand
+      ? u.direction
+      : s.paused
+        ? 0
+        : s.speed || (u.turn > 0 && s.lock)
+          ? -1
+          : 0;
+    const engineSpin = u.hand
+      ? s.lock
+        ? spin
+        : 0
+      : s.paused
+        ? 0
+        : s.rpm || u.turn > 0
+          ? -1
+          : 0;
+    rotateWheel(arrows, wheel.rotation.x, spin);
+    rotateMotor(arrows, s.b, -spin);
+    rotateEngine(arrows, a, engineSpin);
+    tyreMarks.forEach((update) => update(arrows, wheel.rotation.x, spin));
+    let cut = focus === "碰撞" || focus === "接合",
       assem = focus === "装配" && (s.parts < 4 || u.install >= 0 || u.explode);
     full.visible = !cut;
     stub.visible = cut;
@@ -790,7 +828,7 @@ export function build(stage, select) {
     for (let p of [motor.parent, gen.parent]) p.visible = !cut;
     ghosts.forEach((p, i) => (p.visible = u.selected === i));
     parts.forEach((p, i) => {
-      p.visible = i < s.parts && !(i === 0 && focus === "接合");
+      p.visible = i < s.parts && !(i === 0 && cut);
       let offset = u.explode
         ? [120, 30, 110, 250][i]
         : u.install === i
@@ -823,7 +861,7 @@ export function build(stage, select) {
         r.demand,
         s.share,
       ][type];
-      stripe.visible = u.flow && !near && !!power;
+      stripe.visible = !u.hand && u.flow && !near && !!power;
       if (!s.paused)
         line.offset = (line.offset - dt * s.slow * 1.65 * Math.sign(power)) % 1;
       map.offset.x = line.offset;

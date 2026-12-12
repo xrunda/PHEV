@@ -95,3 +95,32 @@ export function tick(s, dt) {
   s.b += r.b * k;
   s.a += (s.rpm / 2) * k;
 }
+
+// Both wheels turn together on the stand. Two external gear pairs reverse twice.
+export function roll(state, radians) {
+  state.b -= 2 * radians;
+  if (state.parts === 4 && state.lock && state.travel === 1)
+    state.a -= 2 * radians;
+}
+
+// Absolute poses for an isolated slow-motion illustration. Contact occurs at
+// x=110.3 (orange tip) and x=125.7 minus the slider's 33 mm stroke.
+export function contactFrame(seconds, correct) {
+  const t = Math.min(3.4, seconds),
+    impact = 1.8;
+  const smooth = (x) => {
+    x = Math.max(0, Math.min(x, 1));
+    return x * x * (3 - 2 * x);
+  };
+  const motion = correct ? t : t - Math.min(0.56, Math.max(0, t - impact));
+  const b = motion * 1.2;
+  const a = correct
+    ? b + 0.42 * (1 - smooth(t / 1.45))
+    : b + pitch / 2 + (impact - motion) * 0.84;
+  const travel = correct
+    ? smooth((t - 1.5) / 1.4)
+    : (15.4 / 33) *
+      smooth((motion - 0.55) / 1.25) *
+      (1 - smooth((motion - impact) / 0.26));
+  return { a, b, travel, hit: t >= impact, done: t >= 3.4 };
+}
