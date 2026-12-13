@@ -1,5 +1,14 @@
 # 增程车和插混车到底什么区别？
 
+<p align="center">
+  <a href="https://raw.githubusercontent.com/xrunda/PHEV/main/docs/media/demo.mp4"><img src="docs/media/cover.png" width="31%" alt="增程车和插混车到底什么区别？点击查看完整视频"></a>
+  <a href="https://raw.githubusercontent.com/xrunda/PHEV/main/docs/media/demo.mp4"><img src="docs/media/preview.gif" width="64%" alt="传动机构模拟动画，点击查看完整视频"></a>
+</p>
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/xrunda/PHEV/main/docs/media/demo.mp4"><strong>▶ 观看完整模拟视频（3 分 39 秒）</strong></a> · <a href="docs/media/demo.mp4">MP4 文件（41 MB）</a>
+</p>
+
 用支持 WebGL 2 的浏览器打开 dist/index.html 即可离线体验。无需安装依赖或登录。页面右上角有操作指南，数字键 1、2、3 切换实验，空格暂停。模型可旋转、缩放和点选。
 
 ## 建议体验路线
